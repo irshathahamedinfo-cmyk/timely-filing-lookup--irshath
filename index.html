@@ -1,0 +1,96 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Timely filing assistant</title>
+<meta name="claude:search" content="A prototype timely filing checker for front-end revenue cycle teams. Pick a payer from the list to see filing limits and deadlines for claims, appeals and corrected claims, with a draft work note.">
+<style>
+:root{--bg:#eef2f3;--card:#fff;--ink:#10202b;--line:#c5d0d5;--ac:#0f766e;--bad:#b42318;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#10202b;--card:#182d3a;--ink:#eef2f3;--line:#3a5261;--ac:#5ed6be;--bad:#ff9b8f;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#10202b;--card:#182d3a;--ink:#eef2f3;--line:#3a5261;--ac:#5ed6be;--bad:#ff9b8f;color-scheme:dark}
+html{scroll-padding-top:env(safe-area-inset-top,0px)}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:34rem;margin:auto;padding:1rem}
+label{display:block;margin:.7rem 0;font-weight:600}
+input,select,textarea,button{display:block;width:100%;box-sizing:border-box;font:inherit;padding:.6rem;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+button{cursor:pointer;font-weight:600;border-color:var(--ac)}
+#out{border-top:6px solid var(--ac);background:var(--card);padding:1rem;margin-top:1rem}
+#days{font-size:2rem;font-weight:700}
+</style></head><body><main>
+<h1>Timely filing lookup</h1>
+<label>Payer and plan<select id="p"><option value="">Choose a payer</option></select></label>
+<div id="out" aria-live="polite"></div>
+<label>Date of service (optional)<input id="dos" type="date"></label>
+<label>Remittance or denial date (optional)<input id="rem" type="date"></label>
+<p>Your contract, the plan and state law override these figures. “Verify” means it is not confirmed by a payer or CMS source.</p>
+<details><summary><b>Add or update a payer</b></summary>
+<label>Payer and plan name<input id="an" maxlength="80"></label>
+<label>Claim limit (days)<input id="a0" type="number" min="1"></label>
+<label>Appeal limit (days)<input id="a1" type="number" min="1"></label>
+<label>Corrected claim limit (days)<input id="a2" type="number" min="1"></label>
+<button id="add">Save payer</button><p id="msg" role="status"></p></details>
+<p><b>Irshath Ahamed</b><br><a href="mailto:irshathahamed.info@gmail.com" style="color:var(--ac)">irshathahamed.info@gmail.com</a><br>Page updated December 21, 2026. For reference only; not all figures are verified. Confirm with the payer before filing. Do not enter patient information.</p>
+</main><script>
+const $=i=>document.getElementById(i);
+// [shown, number, unit, counted from, verify]
+const P={
+'Medicare (traditional)':[['12 months',12,'m','dos'],['120 days',120,'d','rem'],['12 months',12,'m','rem']],
+'UnitedHealthcare commercial (in network)':[['90 days minimum',90,'d','dos',1],['12 months',12,'m','rem',1],['Same as claim limit (90 days minimum)',90,'d','dos',1]],
+'Aetna commercial':[['120 days',120,'d','dos',1],['180 days (reconsideration)',180,'d','rem'],['90–180 days',90,'d','rem',1]],
+'Cigna commercial (in network)':[['90 days',90,'d','dos'],['180 days',180,'d','rem'],['90 days (original filing limit)',90,'d','dos']],
+'Humana Medicare Advantage (in network)':[['90–365 days',90,'d','dos',1],['60–65 days',60,'d','rem',1],['Up to 12 months, by contract',0,'d','rem',1]],
+'TRICARE':[['1 year',12,'m','dos',1],['90 days (reconsideration)',90,'d','rem',1],['Returned claim: later of 1 year from service or 90 days from return',0,'d','dos',1]],
+'Wellcare Medicare Advantage':[['180 days (Texas 95)',180,'d','dos',1],['90 days',90,'d','rem',1],['180 days (Texas 95)',180,'d','dos',1]],
+'Ambetter marketplace':[['90–365 days, by state',90,'d','dos',1],['60–180 days, by state',60,'d','rem',1],['Varies by state manual',0,'d','dos',1]],
+'BCBS of Illinois PPO (professional)':[['180 days',180,'d','dos',1],['Check provider manual',0,'d','rem',1],['Check provider manual',0,'d','dos',1]],
+'BCBS of Tennessee commercial':[['6 months',6,'m','dos',1],['Check provider manual',0,'d','rem',1],['Check provider manual',0,'d','dos',1]]};
+const T=['Claim submission','Appeal','Corrected claim'];
+const M='Check provider manual';
+[['Anthem BCBS commercial','90 days (up to 180 by contract)',90,'180 days',180],
+['Anthem Medicare Advantage','90 days',90,'120 days (payment reconsideration)',120],
+['BCBS of Texas','95–365 days (sources disagree)',95,'180 days',180,'Within the claim filing limit',95],
+['Florida Blue commercial','6–12 months (sources disagree)',180,'180 days to 1 year',180,'Claim filing limit in your agreement',0],
+['BCBS of Michigan','1 year',365,'180 days',180],
+['BCBS of North Carolina','180–365 days (sources disagree)',180,'90–180 days',90],
+['Highmark BCBS','90–365 days',90,'180 days',180,'15 months from claim finalization',456],
+['CareFirst BCBS','180–365 days',180,'180 days',180],
+['Premera Blue Cross','365 days',365,'180 days',180],
+['Kaiser Permanente','90–365 days, by region',90,'By region (often 180 days)',0],
+['Molina Healthcare','90–365 days, by state',90,'60–90 days, by state',60],
+['Oscar Health','90 days (varies by state)',90,'180 days',180],
+['Medicaid: Texas','95 days',95,M,0],
+['Medicaid: New York','90 days',90,M,0],
+['Medicaid: Florida','12 months',365,'90 days',90],
+['Medicaid: California (Medi-Cal)','180 days',180,M,0]
+].forEach(([n,c,cn,a,an,k=M,kn=0])=>P[n]=[[c,cn,'d','dos',1],[a,an,'d','rem',1],[k,kn,'d',n==='Highmark BCBS'?'rem':'dos',1]]);
+Object.keys(P).forEach(n=>$('p').add(new Option(n,n)));
+function show(){
+ const r=P[$('p').value];
+ if(!r){$('out').textContent='Choose a payer to see its limits.';return}
+ const t=new Date();t.setHours(0,0,0,0);
+ $('out').innerHTML=r.map(([txt,n,u,from,v],i)=>{
+  let due='Counted from '+(from==='dos'?'date of service':'remittance or denial date');
+  const val=$(from).value;
+  if(!n)due='Confirm the date with the payer';
+  if(val&&n){const [y,m,d]=val.split('-').map(Number);const x=u==='m'?new Date(y,m-1+n,d):new Date(y,m-1,d+n);const left=Math.round((x-t)/864e5);due=`Due ${x.toLocaleDateString('en-US',{dateStyle:'medium'})}, ${left<0?-left+' days past':left+' days left'}`}
+  return `<h3>${T[i]}</h3><b style="font-size:1.4rem">${txt}</b>${v?' <span style="color:var(--bad)">Verify</span>':''}<div>${due}</div>`}).join('');
+}
+['p','dos','rem'].forEach(i=>$(i).addEventListener('input',show));show();
+let db=null;
+function put(x){
+ const n=String(x.name||'').slice(0,80);if(!n)return;
+ if(!P[n])$('p').add(new Option(n,n));
+ P[n]=['dos','rem','dos'].map((from,i)=>{const d=Number(x.d&&x.d[i])||0;return[d?d+' days (team entry)':'Not entered',d,'d',from]});
+}
+(async()=>{
+ try{db=await window.claude?.use('db')}catch(e){}
+ if(db){db.collection('payers').onSnapshot(s=>{s.docs.forEach(d=>put(d.data()));show()},()=>{$('msg').textContent='Could not load saved payers.'})}
+ else{try{JSON.parse(localStorage.getItem('added')||'[]').forEach(put)}catch(e){}$('msg').textContent='Payers you add are saved in this browser only.'}
+})();
+$('add').onclick=async()=>{
+ const x={name:$('an').value.trim(),d:[0,1,2].map(i=>Number($('a'+i).value)||0)};
+ if(!x.name){$('msg').textContent='Enter the payer and plan name.';return}
+ try{
+  if(db)await db.doc('payers/'+encodeURIComponent(x.name.toLowerCase()).replace(/[^a-z0-9_-]/g,'_')).set(x);
+  else{const l=JSON.parse(localStorage.getItem('added')||'[]').filter(y=>y.name!==x.name);l.push(x);localStorage.setItem('added',JSON.stringify(l))}
+  put(x);$('p').value=x.name;show();$('msg').textContent='Saved.';
+ }catch(e){$('msg').textContent='Not saved. You may not have edit access.'}
+};
+</script></body></html>
